@@ -4292,33 +4292,41 @@ let wizteriaVoiceStopTimer = null;
 let wizteriaVoiceMimeType = "";
 
 
+
 async function startWizteriaVoiceRecording() {
     const recordButton = document.getElementById("voiceRecordButton");
     const stopButton = document.getElementById("voiceStopButton");
     const status = document.getElementById("voiceRecordingStatus");
 
-    if (!wizteriaActiveConversationId) {
-        alert("Please open a conversation first.");
-        return;
-    }
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("Microphone recording is unavailable on this page. Check that it is open using HTTPS.");
-        return;
-    }
+    let stream = null;
 
     try {
-        status.textContent = "Checking microphone permission...";
+        if (!wizteriaActiveConversationId) {
+            alert("Please open a conversation first.");
+            return;
+        }
 
-        const stream = await navigator.mediaDevices.getUserMedia({
+        status.textContent = "Starting microphone...";
+
+        if (!navigator.mediaDevices ||
+            !navigator.mediaDevices.getUserMedia) {
+            throw new Error("Microphone access is unavailable. Please use HTTPS.");
+        }
+
+        if (typeof MediaRecorder === "undefined") {
+            throw new Error("This browser does not support voice recording.");
+        }
+
+        stream = await navigator.mediaDevices.getUserMedia({
             audio: true
         });
 
-        status.textContent = "Microphone connected! Recording...";
+        status.textContent = "Microphone connected. Preparing recorder...";
 
         const supportedTypes = [
+            "audio/webm;codecs=opus",
             "audio/webm",
-            "audio/ogg",
+            "audio/ogg;codecs=opus",
             "audio/mp4"
         ];
 
@@ -4326,9 +4334,13 @@ async function startWizteriaVoiceRecording() {
             type => MediaRecorder.isTypeSupported(type)
         ) || "";
 
-        wizteriaVoiceRecorder = wizteriaVoiceMimeType
-            ? new MediaRecorder(stream, { mimeType: wizteriaVoiceMimeType })
-            : new MediaRecorder(stream);
+        if (wizteriaVoiceMimeType) {
+            wizteriaVoiceRecorder = new MediaRecorder(stream, {
+                mimeType: wizteriaVoiceMimeType
+            });
+        } else {
+            wizteriaVoiceRecorder = new MediaRecorder(stream);
+        }
 
         wizteriaVoiceChunks = [];
 
@@ -4336,6 +4348,11 @@ async function startWizteriaVoiceRecording() {
             if (event.data && event.data.size > 0) {
                 wizteriaVoiceChunks.push(event.data);
             }
+        };
+
+        wizteriaVoiceRecorder.onerror = event => {
+            status.textContent = "Recording error: " +
+                (event.error?.message || "Unknown recorder error");
         };
 
         wizteriaVoiceRecorder.onstop = async () => {
@@ -4346,13 +4363,18 @@ async function startWizteriaVoiceRecording() {
                 Math.ceil((Date.now() - wizteriaVoiceStartedAt) / 1000)
             );
 
-            const mimeType = wizteriaVoiceRecorder.mimeType || "audio/webm";
+            const mimeType =
+                wizteriaVoiceRecorder.mimeType || "audio/webm";
 
             const audioBlob = new Blob(wizteriaVoiceChunks, {
                 type: mimeType
             });
 
             wizteriaVoiceChunks = [];
+
+            recordButton.disabled = false;
+            stopButton.disabled = true;
+            status.textContent = "Uploading voice message...";
 
             await uploadWizteriaVoiceMessage(
                 audioBlob,
@@ -4361,28 +4383,36 @@ async function startWizteriaVoiceRecording() {
             );
         };
 
-        wizteriaVoiceRecorder.start();
+        wizteriaVoiceRecorder.start(1000);
         wizteriaVoiceStartedAt = Date.now();
 
         recordButton.disabled = true;
         stopButton.disabled = false;
+
+        status.textContent = "🔴 Recording...";
 
         wizteriaVoiceStopTimer = setTimeout(() => {
             stopWizteriaVoiceRecording();
         }, 300000);
 
     } catch (error) {
-        console.error("Voice recording diagnostic:", error);
+        console.error("Wizteria recording error:", error);
 
-        status.textContent = error.name + ": " + error.message;
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
 
-        alert(
-            "Microphone diagnostic:\n" +
-            error.name + "\n" +
-            error.message
-        );
+        recordButton.disabled = false;
+        stopButton.disabled = true;
+
+        status.textContent = error.name
+            ? error.name + ": " + error.message
+            : error.message;
+
+        alert("Wizteria recording error:\n" + status.textContent);
     }
 }
+
 
 
 function stopWizteriaVoiceRecording() {
