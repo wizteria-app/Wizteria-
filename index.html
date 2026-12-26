@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wizteria - Connect. Create. Share.</title>
+    <link rel="stylesheet" href="styles.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+</head>
+
+    <header class="top-header">
+        <h1>WIZTERIA</h1>
+        <p>Connect. Create. Share.</p>
+    </header>
+
+    <section id="welcome" class="page">
+        <div class="welcome-content">
+            <h2>Welcome to Wizteria</h2>
+            <p>Your world. Your people. Your stories.</p>
+
+            <button onclick="showPage('register')">
+                Create Account
+            </button>
+
+            <button class="secondary" onclick="showPage('login')">
+                Log In
+            </button>
+        </div>
+    </section>
+
+    <section id="register" class="page hidden">
+        <h2>Create Your Account</h2>
+
+        <input type="text" id="regName" placeholder="Full Name">
+        <input type="text" id="regUsername" placeholder="Username">
+        <input type="email" id="regEmail" placeholder="Email Address">
+        <input type="password" id="regPassword" placeholder="Password">
+
+        <button onclick="registerUser()">Sign Up</button>
+        <p>Already a member?
+            <a onclick="showPage('login')">Log in</a>
+        </p>
+    </section>
+
+    <section id="login" class="page hidden">
+        <h2>Welcome Back</h2>
+
+        <input type="email" id="loginEmail" placeholder="Email Address">
+        <input type="password" id="loginPassword" placeholder="Password">
+<div
+    class="cf-turnstile"
+    data-sitekey="0x4AAAAAAGqGICtq94MOJh2b"
+    data-callback="onWizteriaCaptchaSuccess"
+    data-expired-callback="onWizteriaCaptchaExpired">
+</div>
+        <button onclick="demoLogin()">Log In</button>
+        <p><a onclick="showPage('welcome')">Back</a></p>
+    </section>
+
+
+<section id="dashboard" class="page hidden">
+
+    <div class="dashboard-heading">
+        <h2>Welcome to Wizteria!</h2>
+        <p>Discover what's happening.</p>
+    </div>
+
+    <nav class="navigation">
+        <button onclick="showTab('home')">Home</button>
+        <button onclick="showTab('chats')">Chats</button>
+<button onclick="showTab('contacts')">Contacts</button>
+        <button onclick="showTab('status')">Status</button>
+        <button onclick="showTab('videos')">Videos</button>
+        <button onclick="showTab('profile')">Profile</button>
+        <button onclick="showTab('findPeople')">Find People</button>
+<button onclick="showTab('notifications')">
+    🔔 Notifications <span id="notificationCount"></span>
+</button>
+<button onclick="showTab('admin')">🛡️ Admin</button>
+    </nav>
+
+    <div id="home" class="tab">
+        <h2>Home Feed</h2>
+<textarea id="newPostContent" placeholder="What's happening?"></textarea>
+
+<button onclick="createPost()">Publish Post</button>
+        <div class="stories">
+            <div class="story">＋<br>My Story</div>
+            <div class="story">👤<br>Friends</div>
+            <div class="story">🌟<br>Explore</div>
+        </div>
+        <div class="post">
+            <h3>Wizteria Community</h3>
+            <p>Welcome to a new world of connection and creativity!</p>
+            <button onclick="likePost(this)">♡ Like</button>
+        </div>
+    </div>
+
+
+<div id="chats" class="tab hidden">
+    <h2>Wizteria Messages</h2>
+
+    <div class="chat-layout">
+
+        <div class="chat-sidebar">
+            <h3>Your Conversations</h3>
+
+<div class="start-chat-box">
+    <input
+        type="text"
+        id="startChatUsername"
+        placeholder="Enter contact username"
+    >
+    <button onclick="startWizteriaChatByUsername()">
+        Start Chat
+    </button>
+</div>
+
+            <input
+                type="text"
+                id="chatSearch"
+                placeholder="Search conversations..."
+                oninput="filterConversations()"
+            >
+
+            <div id="conversationList">
+                <p>Loading conversations...</p>
+            </div>
+        </div>
+
+        <div class="chat-main">
+
+            <div id="chatEmptyState">
+                <h3>Your messages belong here</h3>
+                <p>Select a conversation to start chatting.</p>
+            </div>
+
+            <div id="activeChat" class="hidden">
+
+                <div class="chat-header">
+                    <img id="chatUserPhoto" src="" alt="Profile">
+                    <div>
+                        <h3 id="chatUsername">Username</h3>
+                        <p>Wizteria conversation</p>
+                    </div>
+                </div>
+
+                <div id="messageList">
+                </div>
+
+<div class="chat-composer">
+    <textarea
+        id="messageInput"
+        placeholder="Write a message..."
+        rows="2"
+    ></textarea>
+
+    <button onclick="sendChatMessage()">Send</button>
+
+    <button
+        id="voiceRecordButton"
+        type="button"
+        onclick="startWizteriaVoiceRecording()"
+    >
+        🎤 Record
+    </button>
+
+    <button
+        id="voiceStopButton"
+        type="button"
+        onclick="stopWizteriaVoiceRecording()"
+        disabled
+    >
+        ⏹ Stop
+    </button>
+
+    <p id="voiceRecordingStatus"></p>
+</div>
+
+            </div>
+
+        </div>
+
+    </div>
+</div>
+
+<div id="contacts" class="tab hidden">
+
+    <h2>Wizteria Contacts</h2>
+
+    <h3>Find People</h3>
+
+    <input
+        type="text"
+        id="contactSearch"
+        placeholder="Search by name or username"
+    >
+
+    <button onclick="searchContacts()">Search</button>
+
+    <div id="contactSearchResults"></div>
+
+    <h3>Contact Requests</h3>
+    <div id="incomingContactRequests"></div>
+
+    <h3>Sent Requests</h3>
+    <div id="outgoingContactRequests"></div>
+
+<h3>My Contacts</h3>
+<div id="myContactsList"></div>
+
+<h3>Blocked Users</h3>
+<div id="blockedUsersList"></div>
+
+</div>
+<div id="status" class="tab hidden">
+
+    <h2>Status & Stories</h2>
+    <p>Share moments with your friends.</p>
+
+    <div class="status-composer">
+        <h3>Create a Status</h3>
+<input
+    type="file"
+    id="statusImage"
+    accept="image/*,video/*"
+>
+        <textarea
+            id="newStatusContent"
+            placeholder="What's happening today?">
+        </textarea>
+
+        <button onclick="createStatus()">
+            Share Status
+        </button>
+    </div>
+<div class="status-privacy-settings">
+
+    <h3>Status Privacy</h3>
+
+    <label for="statusPrivacyMode">
+        Who can see my Status?
+    </label>
+
+<select id="statusPrivacyMode" onchange="loadStatusPrivacyContacts()">
+        <option value="contacts">My Contacts</option>
+        <option value="exclude_selected">My Contacts Except...</option>
+        <option value="selected_only">Only Share With...</option>
+    </select>
+
+    <div id="statusPrivacyContacts"></div>
+
+    <button onclick="saveStatusPrivacy()">
+        Save Status Privacy
+    </button>
+
+</div>
+    <div id="statusFeed">
+        <h3>Recent Updates</h3>
+    </div>
+
+</div>
+
+    <div id="videos" class="tab hidden">
+        <h2>Wizteria Videos</h2>
+        <p>Discover and share short videos.</p>
+    </div>
+
+    <div id="profile" class="tab hidden">
+        <h2>Your Profile</h2>
+        <p id="profileName">Wizteria Member</p>
+
+        <div class="profile-details">
+            <div class="profile-picture">
+                <img id="profileImage" src="" alt="Profile Picture"
+                style="display:none; width:100%; height:100%; object-fit:cover; border-radius:50%;">
+                <span id="profileInitial">W</span>
+            </div>
+
+            <p id="profileUsername">@wizteria_user</p>
+            <p id="profileBio">Welcome to my Wizteria profile!</p>
+
+            <div class="profile-stats">
+<span>0 Posts</span>
+<span id="followersCount">0 Followers</span>
+<span id="followingCount">0 Following</span>
+            </div>
+        </div>
+
+        <input type="file" id="profilePhotoInput" accept="image/*" onchange="uploadProfilePhoto(event)">
+
+        <button onclick="document.getElementById('profilePhotoInput').click()">
+            Change Profile Picture
+        </button>
+
+        <button onclick="editProfile()">Edit Profile</button>
+        <button onclick="logout()">Log Out</button>
+    </div>
+
+    <div id="findPeople" class="tab hidden">
+        <h2>Find People</h2>
+        <input type="text" id="peopleSearch" placeholder="Search by username...">
+        <button onclick="searchPeople()">Search</button>
+        <div id="peopleResults"></div>
+    </div>
+<div id="notifications" class="tab hidden">
+    <h2>🔔 Your Notifications</h2>
+    <div id="notificationsList">
+        <p>No notifications yet.</p>
+    </div>
+</div>
+
+<div id="admin" class="tab hidden">
+    <h2>🛡️ Admin Moderation Dashboard</h2>
+<div id="adminProfileView" style="display:none; border:1px solid #999; padding:15px; margin:10px 0;">
+
+    <h2>Wizteria User Profile</h2>
+
+    <div class="profile-picture">
+        <img id="adminProfileImage" src="" alt="User Profile Picture"
+        style="display:none; width:100%; height:100%; object-fit:cover; border-radius:50%;">
+        <span id="adminProfileInitial">W</span>
+    </div>
+
+    <p id="adminProfileName">Name</p>
+    <p id="adminProfileUsername">@username</p>
+    <p id="adminProfileBio">Bio</p>
+<div class="profile-stats">
+    <span id="adminProfilePosts">0 Posts</span>
+    <span id="adminProfileFollowers">0 Followers</span>
+    <span id="adminProfileFollowing">0 Following</span>
+</div>
+<button onclick="loadAdminUserPosts()">
+    View User's Posts
+</button>
+
+<div id="adminUserPosts"></div>
+    <button onclick="document.getElementById('adminProfileView').style.display='none'">
+        Back to Admin Dashboard
+    </button>
+
+</div>
+<h3>📋 Admin Activity Log</h3>
+<div id="adminActivityLogs">
+    <p>Loading admin activity...</p>
+</div>
+    <p>Review comments reported by Wizteria users.</p>
+<h3>👥 User Management</h3>
+<div id="adminUserManagement">
+    <input
+        type="text"
+        id="adminUserSearch"
+        placeholder="Search users by username..."
+    >
+    <button onclick="searchAdminUsers()">Search Users</button>
+    <div id="adminUserResults"></div>
+</div>
+
+<h3>🚩 Account Reports</h3>
+
+<div id="adminAccountReports">
+    <p>Loading account reports...</p>
+</div>
+
+<h3>Account Report History</h3>
+
+<div id="adminReportHistory">
+    <p>Select an account report and click View Report History.</p>
+</div>
+
+<h3>🚫 Suspended Users</h3>
+
+
+
+<div id="suspendedUsersList">
+    <p>Loading suspended users...</p>
+</div>
+<input
+    type="text"
+    id="adminUserSearch"
+    placeholder="Search username..."
+>
+
+<button onclick="searchAdminUsers()">Search Users</button>
+
+<div id="adminUsersList"></div>
+    <div id="adminReports">
+        <p>Loading reports...</p>
+    </div>
+</div>
+</section>
+
+</section>
+
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="script.js"></script>
+
+</body>
+</html>
