@@ -4383,7 +4383,8 @@ async function startWizteriaVoiceRecording() {
             );
         };
 
-        wizteriaVoiceRecorder.start(1000);
+        wizteriaVoiceRecorder.start();
+status.textContent = "🔴 Recording started successfully!";
         wizteriaVoiceStartedAt = Date.now();
 
         recordButton.disabled = true;
