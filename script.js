@@ -5355,27 +5355,27 @@ async function rejectWizteriaIncomingCall() {
 
 
 
+
 async function listenForWizteriaIncomingCalls() {
     const { data: { user }, error } =
         await wizteriaSupabase.auth.getUser();
 
     if (error || !user) {
-        console.error("Wizteria incoming-call authentication error:", error);
+        console.error(
+            "Wizteria incoming-call authentication error:",
+            error
+        );
         return;
     }
 
     if (wizteriaIncomingCallChannel) {
         const oldChannel = wizteriaIncomingCallChannel;
         wizteriaIncomingCallChannel = null;
-
         await wizteriaSupabase.removeChannel(oldChannel);
     }
 
     function showIncomingCall(incomingCall) {
-        if (!incomingCall || incomingCall.status !== "ringing") {
-            return;
-        }
-
+        if (!incomingCall || incomingCall.status !== "ringing") return;
         if (wizteriaActiveCallId) return;
 
         wizteriaActiveCallId = incomingCall.id;
@@ -5383,21 +5383,11 @@ async function listenForWizteriaIncomingCalls() {
         wizteriaCallEnded = false;
         wizteriaCallAccepted = false;
 
-        const panel = document.getElementById(
-            "wizteriaActiveCallPanel"
-        );
-        const title = document.getElementById(
-            "wizteriaActiveCallTitle"
-        );
-        const info = document.getElementById(
-            "wizteriaActiveCallInfo"
-        );
-        const controls = document.getElementById(
-            "wizteriaIncomingCallControls"
-        );
-        const status = document.getElementById(
-            "wizteriaCallStatus"
-        );
+        const panel = document.getElementById("wizteriaActiveCallPanel");
+        const title = document.getElementById("wizteriaActiveCallTitle");
+        const info = document.getElementById("wizteriaActiveCallInfo");
+        const controls = document.getElementById("wizteriaIncomingCallControls");
+        const status = document.getElementById("wizteriaCallStatus");
 
         if (panel) panel.style.display = "block";
 
@@ -5409,15 +5399,11 @@ async function listenForWizteriaIncomingCalls() {
         }
 
         if (info) {
-            info.textContent =
-                "Someone is calling you on Wizteria.";
+            info.textContent = "Someone is calling you on Wizteria.";
         }
 
         if (controls) controls.style.display = "block";
-
-        if (status) {
-            status.textContent = "Incoming call!";
-        }
+        if (status) status.textContent = "Incoming call!";
     }
 
     const channel = wizteriaSupabase
@@ -5448,13 +5434,9 @@ async function listenForWizteriaIncomingCalls() {
                 if (
                     !updatedCall ||
                     updatedCall.id !== wizteriaActiveCallId
-                ) {
-                    return;
-                }
+                ) return;
 
-                if (updatedCall.status === "accepted") {
-                    return;
-                }
+                if (updatedCall.status === "accepted") return;
 
                 const terminalStatuses = [
                     "rejected",
@@ -5463,15 +5445,10 @@ async function listenForWizteriaIncomingCalls() {
                     "cancelled"
                 ];
 
-                if (!terminalStatuses.includes(updatedCall.status)) {
-                    return;
-                }
-
+                if (!terminalStatuses.includes(updatedCall.status)) return;
                 if (wizteriaCallAccepted) return;
 
-                const status = document.getElementById(
-                    "wizteriaCallStatus"
-                );
+                const status = document.getElementById("wizteriaCallStatus");
 
                 if (status) {
                     status.textContent =
@@ -5488,7 +5465,19 @@ async function listenForWizteriaIncomingCalls() {
 
     try {
         await new Promise((resolve, reject) => {
-            channel.subscribe(subscriptionStatus => {
+            channel.subscribe((subscriptionStatus, err) => {
+                console.log(
+                    "Wizteria incoming-call subscription:",
+                    subscriptionStatus
+                );
+
+                if (err) {
+                    console.error(
+                        "Wizteria Realtime details:",
+                        err
+                    );
+                }
+
                 if (subscriptionStatus === "SUBSCRIBED") {
                     resolve();
                 }
@@ -5500,7 +5489,8 @@ async function listenForWizteriaIncomingCalls() {
                 ) {
                     reject(
                         new Error(
-                            "Incoming-call listener could not connect."
+                            "Incoming-call listener could not connect: " +
+                            subscriptionStatus
                         )
                     );
                 }
@@ -5546,6 +5536,7 @@ async function listenForWizteriaIncomingCalls() {
         showIncomingCall(waitingCalls[0]);
     }
 }
+
 
 
 async function cleanupWizteriaCall() {
@@ -5692,6 +5683,18 @@ async function listenForWizteriaCallStatus(callId) {
         await wizteriaSupabase.removeChannel(oldChannel);
     }
 
+    // Identify the currently logged-in account.
+    const {
+        data: { user },
+        error: authError
+    } = await wizteriaSupabase.auth.getUser();
+
+    if (authError || !user) {
+        throw new Error("Please log in again.");
+    }
+
+    const currentUserId = user.id;
+
     const channel = wizteriaSupabase
         .channel("wizteria-call-status-" + callId)
         .on(
@@ -5730,6 +5733,16 @@ async function listenForWizteriaCallStatus(callId) {
 
                     if (status) {
                         status.textContent = "Call accepted!";
+                    }
+
+                    // Only the caller is allowed to create an offer.
+                    if (updatedCall.caller_id !== currentUserId) {
+                        if (info) {
+                            info.textContent =
+                                "Call accepted. Waiting for caller connection...";
+                        }
+
+                        return;
                     }
 
                     try {
