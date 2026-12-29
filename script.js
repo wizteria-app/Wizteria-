@@ -4614,8 +4614,10 @@ async function startWizteriaCall(callType) {
         status.textContent =
             "Calling... Waiting for the other person to answer.";
 
-    } catch (error) {
-        console.error("Wizteria call error:", error);
+} catch (error) {
+    console.error("Wizteria call startup failed:", error);
+    console.error("Call ID at failure:", wizteriaActiveCallId);
+    console.error("Call starting state:", wizteriaCallStarting);
 
         status.textContent = "Call error: " + error.message;
 
