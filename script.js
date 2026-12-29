@@ -150,7 +150,7 @@ async function registerUser() {
     if (data.session) {
         document.getElementById("profileName").textContent =
             name + " (@" + username + ")";
-const photoUrl = user.user_metadata.profile_photo_url;
+const photoUrl = data.user.user_metadata.profile_photo_url;
 
 if (photoUrl) {
     document.getElementById("profileImage").src = photoUrl;
@@ -181,6 +181,7 @@ function onWizteriaCaptchaExpired() {
 
 // REAL ACCOUNT LOGIN
 
+
 async function demoLogin() {
     const email = document.getElementById("loginEmail").value.trim();
     const password = document.getElementById("loginPassword").value;
@@ -190,68 +191,83 @@ async function demoLogin() {
         return;
     }
 
-
-const { data, error } =
-    await wizteriaSupabase.auth.signInWithPassword({
-        email: email,
-        password: password
-    });
+    const { data, error } =
+        await wizteriaSupabase.auth.signInWithPassword({
+            email: email,
+            password: password
+        });
 
     if (error) {
         alert(error.message);
         return;
     }
-const { data: suspension, error: suspensionError } =
-    await wizteriaSupabase
-        .from("user_suspensions")
-        .select("reason, suspended_until")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
 
-if (suspensionError) {
-    await wizteriaSupabase.auth.signOut();
-    alert("Unable to verify your account status. Please try again.");
-    return;
-}
+    const { data: suspension, error: suspensionError } =
+        await wizteriaSupabase
+            .from("user_suspensions")
+            .select("reason, suspended_until")
+            .eq("user_id", data.user.id)
+            .maybeSingle();
 
-if (
-    suspension &&
-    (
-        !suspension.suspended_until ||
-        new Date(suspension.suspended_until) > new Date()
-    )
-) {
-    await wizteriaSupabase.auth.signOut();
-    alert("Your Wizteria account is suspended. Reason: " + suspension.reason);
-    return;
-}
+    if (suspensionError) {
+        await wizteriaSupabase.auth.signOut();
+        alert("Unable to verify your account status. Please try again.");
+        return;
+    }
+
+    if (
+        suspension &&
+        (
+            !suspension.suspended_until ||
+            new Date(suspension.suspended_until) > new Date()
+        )
+    ) {
+        await wizteriaSupabase.auth.signOut();
+        alert("Your Wizteria account is suspended. Reason: " + suspension.reason);
+        return;
+    }
+
     const user = data.user;
     const name = user.user_metadata.full_name || "Wizteria User";
     const username = user.user_metadata.username || user.email;
-const photoUrl = user.user_metadata.profile_photo_url;
+    const photoUrl = user.user_metadata.profile_photo_url;
 
-if (photoUrl) {
-    document.getElementById("profileImage").src = photoUrl;
-    document.getElementById("profileImage").style.display = "block";
-    document.getElementById("profileInitial").style.display = "none";
-} else {
-    document.getElementById("profileImage").style.display = "none";
-    document.getElementById("profileInitial").style.display = "block";
-}
+    if (photoUrl) {
+        document.getElementById("profileImage").src = photoUrl;
+        document.getElementById("profileImage").style.display = "block";
+        document.getElementById("profileInitial").style.display = "none";
+    } else {
+        document.getElementById("profileImage").style.display = "none";
+        document.getElementById("profileInitial").style.display = "block";
+    }
+
     document.getElementById("profileName").textContent =
         name + " (@" + username + ")";
-document.getElementById("profileUsername").textContent =
-    "@" + (user.user_metadata.username || "wizteria_user");
 
-document.getElementById("profileBio").textContent =
-    user.user_metadata.bio || "Welcome to my Wizteria profile!";
+    document.getElementById("profileUsername").textContent =
+        "@" + (user.user_metadata.username || "wizteria_user");
+
+    document.getElementById("profileBio").textContent =
+        user.user_metadata.bio || "Welcome to my Wizteria profile!";
+
     alert("Welcome back to Wizteria, " + name + "!");
 
     showPage("dashboard");
     showTab("home");
-loadHomeFeed();
-loadFollowCounts(); 
+
+    loadHomeFeed();
+    loadFollowCounts();
+
+// Start listening for incoming calls.
+listenForWizteriaIncomingCalls().catch(error => {
+    console.error(
+        "Wizteria incoming-call startup error:",
+        error
+    );
+});
+
 }
+
 
 
 
@@ -4292,41 +4308,33 @@ let wizteriaVoiceStopTimer = null;
 let wizteriaVoiceMimeType = "";
 
 
-
 async function startWizteriaVoiceRecording() {
     const recordButton = document.getElementById("voiceRecordButton");
     const stopButton = document.getElementById("voiceStopButton");
     const status = document.getElementById("voiceRecordingStatus");
 
-    let stream = null;
+    if (!wizteriaActiveConversationId) {
+        alert("Please open a conversation first.");
+        return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Microphone recording is unavailable on this page. Check that it is open using HTTPS.");
+        return;
+    }
 
     try {
-        if (!wizteriaActiveConversationId) {
-            alert("Please open a conversation first.");
-            return;
-        }
+        status.textContent = "Checking microphone permission...";
 
-        status.textContent = "Starting microphone...";
-
-        if (!navigator.mediaDevices ||
-            !navigator.mediaDevices.getUserMedia) {
-            throw new Error("Microphone access is unavailable. Please use HTTPS.");
-        }
-
-        if (typeof MediaRecorder === "undefined") {
-            throw new Error("This browser does not support voice recording.");
-        }
-
-        stream = await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
             audio: true
         });
 
-        status.textContent = "Microphone connected. Preparing recorder...";
+        status.textContent = "Microphone connected! Recording...";
 
         const supportedTypes = [
-            "audio/webm;codecs=opus",
             "audio/webm",
-            "audio/ogg;codecs=opus",
+            "audio/ogg",
             "audio/mp4"
         ];
 
@@ -4334,13 +4342,9 @@ async function startWizteriaVoiceRecording() {
             type => MediaRecorder.isTypeSupported(type)
         ) || "";
 
-        if (wizteriaVoiceMimeType) {
-            wizteriaVoiceRecorder = new MediaRecorder(stream, {
-                mimeType: wizteriaVoiceMimeType
-            });
-        } else {
-            wizteriaVoiceRecorder = new MediaRecorder(stream);
-        }
+        wizteriaVoiceRecorder = wizteriaVoiceMimeType
+            ? new MediaRecorder(stream, { mimeType: wizteriaVoiceMimeType })
+            : new MediaRecorder(stream);
 
         wizteriaVoiceChunks = [];
 
@@ -4348,11 +4352,6 @@ async function startWizteriaVoiceRecording() {
             if (event.data && event.data.size > 0) {
                 wizteriaVoiceChunks.push(event.data);
             }
-        };
-
-        wizteriaVoiceRecorder.onerror = event => {
-            status.textContent = "Recording error: " +
-                (event.error?.message || "Unknown recorder error");
         };
 
         wizteriaVoiceRecorder.onstop = async () => {
@@ -4363,18 +4362,13 @@ async function startWizteriaVoiceRecording() {
                 Math.ceil((Date.now() - wizteriaVoiceStartedAt) / 1000)
             );
 
-            const mimeType =
-                wizteriaVoiceRecorder.mimeType || "audio/webm";
+            const mimeType = wizteriaVoiceRecorder.mimeType || "audio/webm";
 
             const audioBlob = new Blob(wizteriaVoiceChunks, {
                 type: mimeType
             });
 
             wizteriaVoiceChunks = [];
-
-            recordButton.disabled = false;
-            stopButton.disabled = true;
-            status.textContent = "Uploading voice message...";
 
             await uploadWizteriaVoiceMessage(
                 audioBlob,
@@ -4384,36 +4378,27 @@ async function startWizteriaVoiceRecording() {
         };
 
         wizteriaVoiceRecorder.start();
-status.textContent = "🔴 Recording started successfully!";
         wizteriaVoiceStartedAt = Date.now();
 
         recordButton.disabled = true;
         stopButton.disabled = false;
-
-        status.textContent = "🔴 Recording...";
 
         wizteriaVoiceStopTimer = setTimeout(() => {
             stopWizteriaVoiceRecording();
         }, 300000);
 
     } catch (error) {
-        console.error("Wizteria recording error:", error);
+        console.error("Voice recording diagnostic:", error);
 
-        if (stream) {
-            stream.getTracks().forEach(track => track.stop());
-        }
+        status.textContent = error.name + ": " + error.message;
 
-        recordButton.disabled = false;
-        stopButton.disabled = true;
-
-        status.textContent = error.name
-            ? error.name + ": " + error.message
-            : error.message;
-
-        alert("Wizteria recording error:\n" + status.textContent);
+        alert(
+            "Microphone diagnostic:\n" +
+            error.name + "\n" +
+            error.message
+        );
     }
 }
-
 
 
 function stopWizteriaVoiceRecording() {
@@ -4501,6 +4486,1513 @@ async function uploadWizteriaVoiceMessage(
 
     } finally {
         recordButton.disabled = false;
+    }
+}
+
+
+
+
+async function startWizteriaCall(callType) {
+    const status = document.getElementById("wizteriaCallStatus");
+    const voiceButton = document.getElementById("wizteriaVoiceCallButton");
+    const videoButton = document.getElementById("wizteriaVideoCallButton");
+    const panel = document.getElementById("wizteriaActiveCallPanel");
+    const info = document.getElementById("wizteriaActiveCallInfo");
+    const title = document.getElementById("wizteriaActiveCallTitle");
+
+    if (!wizteriaActiveConversationId) {
+        status.textContent = "Please open a conversation first.";
+        return;
+    }
+
+    if (callType !== "voice" && callType !== "video") {
+        status.textContent = "Invalid call type.";
+        return;
+    }
+
+    if (callType === "video") {
+        status.textContent =
+            "Video calling is coming soon. Voice calls are being prepared first.";
+        return;
+    }
+
+    if (wizteriaActiveCallId) {
+        status.textContent = "A call is already active.";
+        return;
+    }
+
+    if (wizteriaCallStarting) {
+        return;
+    }
+
+    wizteriaCallStarting = true;
+
+    if (voiceButton) voiceButton.disabled = true;
+    if (videoButton) videoButton.disabled = true;
+
+    status.textContent = "Requesting microphone access...";
+
+    try {
+        const audioReady = await prepareWizteriaCallAudio();
+
+        if (!audioReady) {
+            throw new Error("Microphone access is required.");
+        }
+
+        wizteriaCallAccepted = false;
+        wizteriaPendingLocalIceCandidates = [];
+        wizteriaPendingIceCandidates = [];
+        wizteriaCallEnded = false;
+        wizteriaCallOfferStartedFor = null;
+
+        const { data, error } = await wizteriaSupabase.rpc(
+            "start_wizteria_call",
+            {
+                p_conversation_id: wizteriaActiveConversationId,
+                p_call_type: callType
+            }
+        );
+
+        if (error) throw error;
+
+        wizteriaActiveCallId = data;
+        wizteriaCallType = callType;
+
+        if (panel) panel.style.display = "block";
+        if (title) title.textContent = "Wizteria Voice Call";
+        if (info) {
+            info.textContent = "Waiting for the other person to answer...";
+        }
+
+        createWizteriaPeerConnection();
+
+        if (wizteriaCallChannel) {
+            await wizteriaSupabase.removeChannel(
+                wizteriaCallChannel
+            );
+            wizteriaCallChannel = null;
+        }
+
+        const currentCallId = wizteriaActiveCallId;
+
+        const channel = wizteriaSupabase
+            .channel("wizteria-call-" + currentCallId)
+            .on(
+                "postgres_changes",
+                {
+                    event: "INSERT",
+                    schema: "public",
+                    table: "call_signals",
+                    filter: "call_id=eq." + currentCallId
+                },
+                payload => {
+                    processWizteriaCallSignal(payload.new);
+                }
+            );
+
+        await new Promise((resolve, reject) => {
+            channel.subscribe(subscriptionStatus => {
+                if (subscriptionStatus === "SUBSCRIBED") {
+                    wizteriaCallChannel = channel;
+                    resolve();
+                }
+
+                if (
+                    subscriptionStatus === "CHANNEL_ERROR" ||
+                    subscriptionStatus === "TIMED_OUT" ||
+                    subscriptionStatus === "CLOSED"
+                ) {
+                    reject(
+                        new Error("Call signaling subscription failed.")
+                    );
+                }
+            });
+        });
+
+        await listenForWizteriaCallStatus(currentCallId);
+
+        status.textContent =
+            "Calling... Waiting for the other person to answer.";
+
+    } catch (error) {
+        console.error("Wizteria call error:", error);
+
+        status.textContent = "Call error: " + error.message;
+
+        const failedCallId = wizteriaActiveCallId;
+
+        if (failedCallId) {
+            const { error: endError } = await wizteriaSupabase.rpc(
+                "end_wizteria_call",
+                { p_call_id: failedCallId }
+            );
+
+            if (endError) {
+                console.error(
+                    "Wizteria call cancellation error:",
+                    endError
+                );
+            }
+        }
+
+        await cleanupWizteriaCall();
+
+    } finally {
+        wizteriaCallStarting = false;
+
+        if (voiceButton) voiceButton.disabled = false;
+        if (videoButton) videoButton.disabled = false;
+    }
+}
+
+// ===================================
+// WIZTERIA LIVE CALL SYSTEM
+// ===================================
+
+let wizteriaActiveCallId = null;
+let wizteriaPeerConnection = null;
+let wizteriaLocalStream = null;
+let wizteriaCallChannel = null;
+let wizteriaCallStatusChannel = null;
+let wizteriaIncomingCallChannel = null;
+let wizteriaCallType = null;
+let wizteriaCallEnded = false;
+let wizteriaCallOfferStartedFor = null;
+const wizteriaCallConfiguration = {
+    iceServers: [
+        {
+            urls: "stun:stun.l.google.com:19302"
+        },
+        {
+            urls: "stun:stun1.l.google.com:19302"
+        }
+    ]
+};
+
+
+async function prepareWizteriaCallAudio() {
+    try {
+        // Reuse an existing active microphone stream.
+        if (
+            wizteriaLocalStream &&
+            wizteriaLocalStream.getAudioTracks().some(
+                track => track.readyState === "live"
+            )
+        ) {
+            const localAudio =
+                document.getElementById("wizteriaLocalAudio");
+
+            if (localAudio) {
+                localAudio.srcObject = wizteriaLocalStream;
+            }
+
+            return true;
+        }
+
+        if (
+            !navigator.mediaDevices ||
+            !navigator.mediaDevices.getUserMedia
+        ) {
+            throw new Error(
+                "Microphone access is not supported in this browser or connection."
+            );
+        }
+
+        wizteriaLocalStream =
+            await navigator.mediaDevices.getUserMedia({
+                audio: true,
+                video: false
+            });
+
+        const localAudio =
+            document.getElementById("wizteriaLocalAudio");
+
+        if (localAudio) {
+            localAudio.srcObject = wizteriaLocalStream;
+        }
+
+        return true;
+
+    } catch (error) {
+        console.error(
+            "Wizteria microphone error:",
+            error
+        );
+
+        const status =
+            document.getElementById("wizteriaCallStatus");
+
+        if (status) {
+            status.textContent =
+                "Microphone access failed: " + error.message;
+        }
+
+        return false;
+    }
+}
+
+
+
+function createWizteriaPeerConnection() {
+    const currentCallId = wizteriaActiveCallId;
+
+    const peerConnection =
+        new RTCPeerConnection(wizteriaCallConfiguration);
+
+    wizteriaPeerConnection = peerConnection;
+
+    // Send local microphone audio into the connection.
+    if (wizteriaLocalStream) {
+        wizteriaLocalStream.getTracks().forEach(track => {
+            peerConnection.addTrack(
+                track,
+                wizteriaLocalStream
+            );
+        });
+    }
+
+    // Receive the other person's audio.
+    peerConnection.ontrack = async event => {
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        const remoteAudio =
+            document.getElementById("wizteriaRemoteAudio");
+
+        if (remoteAudio && event.streams[0]) {
+            remoteAudio.srcObject = event.streams[0];
+
+            try {
+                await remoteAudio.play();
+            } catch (error) {
+                console.log(
+                    "Remote audio playback requires user interaction."
+                );
+            }
+        }
+    };
+
+    // Handle outgoing ICE candidates.
+    peerConnection.onicecandidate = async event => {
+        if (
+            !event.candidate ||
+            !currentCallId ||
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        const candidate = event.candidate.toJSON();
+
+        if (!wizteriaCallAccepted) {
+            wizteriaPendingLocalIceCandidates.push(candidate);
+            return;
+        }
+
+        try {
+            const { error } = await wizteriaSupabase.rpc(
+                "send_wizteria_call_signal",
+                {
+                    p_call_id: currentCallId,
+                    p_signal_type: "ice-candidate",
+                    p_signal_data: candidate
+                }
+            );
+
+            if (error) throw error;
+
+        } catch (error) {
+            console.error(
+                "Wizteria ICE candidate error:",
+                error
+            );
+
+            if (
+                !wizteriaCallEnded &&
+                wizteriaActiveCallId === currentCallId &&
+                wizteriaPeerConnection === peerConnection
+            ) {
+                wizteriaPendingLocalIceCandidates.push(candidate);
+            }
+        }
+    };
+
+    return peerConnection;
+}
+
+let wizteriaCallAccepted = false;
+let wizteriaCallAccepting = false;
+let wizteriaCallStarting = false;
+let wizteriaPendingLocalIceCandidates = [];
+let wizteriaPendingIceCandidates = [];
+
+async function flushWizteriaLocalIceCandidates() {
+    if (!wizteriaActiveCallId || !wizteriaCallAccepted) {
+        return;
+    }
+
+    const currentCallId = wizteriaActiveCallId;
+    const candidates = [...wizteriaPendingLocalIceCandidates];
+
+    wizteriaPendingLocalIceCandidates = [];
+
+    for (const candidate of candidates) {
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            !wizteriaCallAccepted
+        ) {
+            wizteriaPendingLocalIceCandidates.unshift(
+                ...candidates.slice(candidates.indexOf(candidate))
+            );
+            return;
+        }
+
+        try {
+            const { error } = await wizteriaSupabase.rpc(
+                "send_wizteria_call_signal",
+                {
+                    p_call_id: currentCallId,
+                    p_signal_type: "ice-candidate",
+                    p_signal_data: candidate
+                }
+            );
+
+            if (error) throw error;
+
+        } catch (error) {
+            console.error(
+                "Wizteria ICE candidate error:",
+                error
+            );
+
+            const remainingCandidates =
+                candidates.slice(candidates.indexOf(candidate));
+
+            wizteriaPendingLocalIceCandidates.unshift(
+                ...remainingCandidates
+            );
+
+            return;
+        }
+    }
+}
+
+async function processWizteriaCallSignal(signal) {
+    if (
+        !signal ||
+        !wizteriaPeerConnection ||
+        !wizteriaActiveCallId ||
+        signal.call_id !== wizteriaActiveCallId ||
+        wizteriaCallEnded
+    ) {
+        return;
+    }
+
+    const currentCallId = signal.call_id;
+    const peerConnection = wizteriaPeerConnection;
+
+    try {
+        const { data: { user }, error } =
+            await wizteriaSupabase.auth.getUser();
+
+        if (error || !user) return;
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        // Ignore signals sent by this device.
+        if (signal.sender_id === user.id) return;
+
+        // Process queued ICE candidates safely.
+        async function addPendingIceCandidates() {
+            const candidates = [...wizteriaPendingIceCandidates];
+
+            wizteriaPendingIceCandidates = [];
+
+            for (let i = 0; i < candidates.length; i++) {
+                if (
+                    wizteriaCallEnded ||
+                    wizteriaActiveCallId !== currentCallId ||
+                    wizteriaPeerConnection !== peerConnection
+                ) {
+                    return;
+                }
+
+                try {
+                    await peerConnection.addIceCandidate(
+                        new RTCIceCandidate(candidates[i])
+                    );
+                } catch (error) {
+                    console.error(
+                        "Wizteria pending ICE error:",
+                        error
+                    );
+
+                    if (
+                        !wizteriaCallEnded &&
+                        wizteriaActiveCallId === currentCallId &&
+                        wizteriaPeerConnection === peerConnection
+                    ) {
+                        wizteriaPendingIceCandidates.unshift(
+                            ...candidates.slice(i)
+                        );
+                    }
+
+                    throw error;
+                }
+            }
+        }
+
+        if (signal.signal_type === "offer") {
+
+            // Ignore duplicate offers.
+            if (peerConnection.remoteDescription) {
+                return;
+            }
+
+            await peerConnection.setRemoteDescription(
+                new RTCSessionDescription(signal.signal_data)
+            );
+
+            if (
+                wizteriaCallEnded ||
+                wizteriaActiveCallId !== currentCallId ||
+                wizteriaPeerConnection !== peerConnection
+            ) {
+                return;
+            }
+
+            const answer = await peerConnection.createAnswer();
+
+            if (
+                wizteriaCallEnded ||
+                wizteriaActiveCallId !== currentCallId ||
+                wizteriaPeerConnection !== peerConnection
+            ) {
+                return;
+            }
+
+            await peerConnection.setLocalDescription(answer);
+
+            if (
+                wizteriaCallEnded ||
+                wizteriaActiveCallId !== currentCallId ||
+                wizteriaPeerConnection !== peerConnection
+            ) {
+                return;
+            }
+
+            const { error: answerError } =
+                await wizteriaSupabase.rpc(
+                    "send_wizteria_call_signal",
+                    {
+                        p_call_id: currentCallId,
+                        p_signal_type: "answer",
+                        p_signal_data:
+                            peerConnection.localDescription.toJSON()
+                    }
+                );
+
+            if (answerError) throw answerError;
+
+            await addPendingIceCandidates();
+
+        } else if (signal.signal_type === "answer") {
+
+            if (
+                peerConnection.signalingState === "have-local-offer"
+            ) {
+                await peerConnection.setRemoteDescription(
+                    new RTCSessionDescription(signal.signal_data)
+                );
+
+                if (
+                    wizteriaCallEnded ||
+                    wizteriaActiveCallId !== currentCallId ||
+                    wizteriaPeerConnection !== peerConnection
+                ) {
+                    return;
+                }
+
+                await addPendingIceCandidates();
+            }
+
+        } else if (signal.signal_type === "ice-candidate") {
+
+            if (peerConnection.remoteDescription) {
+                await peerConnection.addIceCandidate(
+                    new RTCIceCandidate(signal.signal_data)
+                );
+
+                if (
+                    wizteriaCallEnded ||
+                    wizteriaActiveCallId !== currentCallId ||
+                    wizteriaPeerConnection !== peerConnection
+                ) {
+                    return;
+                }
+
+            } else {
+                wizteriaPendingIceCandidates.push(
+                    signal.signal_data
+                );
+            }
+        }
+
+    } catch (signalError) {
+        console.error(
+            "Wizteria signal processing error:",
+            signalError
+        );
+    }
+}
+
+
+// ===================================
+// ACCEPT AN INCOMING WIZTERIA CALL
+// ===================================
+
+
+
+
+async function acceptWizteriaIncomingCall() {
+    const status = document.getElementById("wizteriaCallStatus");
+    const panel = document.getElementById("wizteriaActiveCallPanel");
+    const info = document.getElementById("wizteriaActiveCallInfo");
+    const controls = document.getElementById("wizteriaIncomingCallControls");
+
+    if (!wizteriaActiveCallId) {
+        if (status) status.textContent = "No incoming call selected.";
+        return;
+    }
+const { data: { user }, error: authError } =
+    await wizteriaSupabase.auth.getUser();
+
+if (authError || !user) {
+    if (status) {
+        status.textContent = "Please log in again to accept calls.";
+    }
+    return;
+}
+    if (wizteriaCallType === "video") {
+        if (status) {
+            status.textContent =
+                "Video calling is not ready yet. Please reject this call for now.";
+        }
+        return;
+    }
+
+    if (wizteriaCallAccepting) return;
+
+    const callId = wizteriaActiveCallId;
+    wizteriaCallAccepting = true;
+
+    if (controls) controls.style.display = "none";
+    if (status) status.textContent = "Preparing your microphone...";
+
+    try {
+        wizteriaCallEnded = false;
+
+        const audioReady = await prepareWizteriaCallAudio();
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        if (!audioReady) {
+            throw new Error("Microphone access is required.");
+        }
+
+        wizteriaCallAccepted = false;
+        wizteriaPendingLocalIceCandidates = [];
+        wizteriaPendingIceCandidates = [];
+        wizteriaCallOfferStartedFor = null;
+
+        createWizteriaPeerConnection();
+
+        if (wizteriaCallChannel) {
+            const oldChannel = wizteriaCallChannel;
+            wizteriaCallChannel = null;
+            await wizteriaSupabase.removeChannel(oldChannel);
+        }
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        const channel = wizteriaSupabase
+            .channel("wizteria-call-" + callId)
+            .on(
+                "postgres_changes",
+                {
+                    event: "INSERT",
+                    schema: "public",
+                    table: "call_signals",
+                    filter: "call_id=eq." + callId
+                },
+                payload => {
+                    processWizteriaCallSignal(payload.new);
+                }
+            );
+
+        await new Promise((resolve, reject) => {
+            channel.subscribe(subscriptionStatus => {
+                if (subscriptionStatus === "SUBSCRIBED") {
+                    wizteriaCallChannel = channel;
+                    resolve();
+                }
+
+                if (
+                    subscriptionStatus === "CHANNEL_ERROR" ||
+                    subscriptionStatus === "TIMED_OUT" ||
+                    subscriptionStatus === "CLOSED"
+                ) {
+                    reject(
+                        new Error(
+                            "Could not connect to call notifications."
+                        )
+                    );
+                }
+            });
+        });
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        await listenForWizteriaIncomingCallStatus(callId);
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        const { error } = await wizteriaSupabase.rpc(
+            "respond_to_wizteria_call",
+            {
+                p_call_id: callId,
+                p_response: "accepted"
+            }
+        );
+
+        if (error) throw error;
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        wizteriaCallAccepted = true;
+
+        await flushWizteriaLocalIceCandidates();
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== callId
+        ) {
+            return;
+        }
+
+        if (panel) panel.style.display = "block";
+        if (controls) controls.style.display = "none";
+
+        if (info) {
+            info.textContent = "Call accepted. Connecting...";
+        }
+
+        if (status) {
+            status.textContent = "You accepted the voice call.";
+        }
+
+    } catch (error) {
+        console.error("Wizteria accept call error:", error);
+
+        if (status) {
+            status.textContent = "Accept call error: " + error.message;
+        }
+
+        try {
+            const { data: currentCall, error: checkError } =
+                await wizteriaSupabase
+                    .from("calls")
+                    .select("status")
+                    .eq("id", callId)
+                    .maybeSingle();
+
+            if (checkError) throw checkError;
+
+            if (currentCall?.status === "ringing") {
+                const { error: rejectError } =
+                    await wizteriaSupabase.rpc(
+                        "respond_to_wizteria_call",
+                        {
+                            p_call_id: callId,
+                            p_response: "rejected"
+                        }
+                    );
+
+                if (rejectError) throw rejectError;
+
+            } else if (currentCall?.status === "accepted") {
+                const { error: endError } =
+                    await wizteriaSupabase.rpc(
+                        "end_wizteria_call",
+                        {
+                            p_call_id: callId
+                        }
+                    );
+
+                if (endError) throw endError;
+            }
+
+        } catch (statusError) {
+            console.error(
+                "Wizteria failed-call status handling error:",
+                statusError
+            );
+
+        } finally {
+            if (wizteriaActiveCallId === callId) {
+                await cleanupWizteriaCall();
+            }
+        }
+
+    } finally {
+        wizteriaCallAccepting = false;
+    }
+}
+
+
+// ===================================
+// REJECT AN INCOMING WIZTERIA CALL
+// ===================================
+
+
+
+
+
+
+async function rejectWizteriaIncomingCall() {
+    const status = document.getElementById("wizteriaCallStatus");
+
+    if (!wizteriaActiveCallId) {
+        if (status) {
+            status.textContent = "No incoming call selected.";
+        }
+        return;
+    }
+
+    if (wizteriaCallAccepting) {
+        if (status) {
+            status.textContent = "Please wait while the call action finishes.";
+        }
+        return;
+    }
+
+    const callId = wizteriaActiveCallId;
+
+    try {
+        const { error } = await wizteriaSupabase.rpc(
+            "respond_to_wizteria_call",
+            {
+                p_call_id: callId,
+                p_response: "rejected"
+            }
+        );
+
+        if (error) throw error;
+
+        if (status) {
+            status.textContent = "You rejected the incoming call.";
+        }
+
+    } catch (error) {
+        console.error("Wizteria reject call error:", error);
+
+        if (status) {
+            status.textContent =
+                "Reject call error: " + error.message;
+        }
+
+    } finally {
+        if (wizteriaActiveCallId === callId) {
+            await cleanupWizteriaCall();
+        }
+    }
+}
+
+
+
+// ===================================
+// LISTEN FOR INCOMING WIZTERIA CALLS
+// ===================================
+
+
+
+async function listenForWizteriaIncomingCalls() {
+    const { data: { user }, error } =
+        await wizteriaSupabase.auth.getUser();
+
+    if (error || !user) {
+        console.error("Wizteria incoming-call authentication error:", error);
+        return;
+    }
+
+    if (wizteriaIncomingCallChannel) {
+        const oldChannel = wizteriaIncomingCallChannel;
+        wizteriaIncomingCallChannel = null;
+
+        await wizteriaSupabase.removeChannel(oldChannel);
+    }
+
+    function showIncomingCall(incomingCall) {
+        if (!incomingCall || incomingCall.status !== "ringing") {
+            return;
+        }
+
+        if (wizteriaActiveCallId) return;
+
+        wizteriaActiveCallId = incomingCall.id;
+        wizteriaCallType = incomingCall.call_type;
+        wizteriaCallEnded = false;
+        wizteriaCallAccepted = false;
+
+        const panel = document.getElementById(
+            "wizteriaActiveCallPanel"
+        );
+        const title = document.getElementById(
+            "wizteriaActiveCallTitle"
+        );
+        const info = document.getElementById(
+            "wizteriaActiveCallInfo"
+        );
+        const controls = document.getElementById(
+            "wizteriaIncomingCallControls"
+        );
+        const status = document.getElementById(
+            "wizteriaCallStatus"
+        );
+
+        if (panel) panel.style.display = "block";
+
+        if (title) {
+            title.textContent =
+                incomingCall.call_type === "video"
+                    ? "Incoming Video Call"
+                    : "Incoming Voice Call";
+        }
+
+        if (info) {
+            info.textContent =
+                "Someone is calling you on Wizteria.";
+        }
+
+        if (controls) controls.style.display = "block";
+
+        if (status) {
+            status.textContent = "Incoming call!";
+        }
+    }
+
+    const channel = wizteriaSupabase
+        .channel("wizteria-incoming-calls-" + user.id)
+        .on(
+            "postgres_changes",
+            {
+                event: "INSERT",
+                schema: "public",
+                table: "calls",
+                filter: "receiver_id=eq." + user.id
+            },
+            payload => {
+                showIncomingCall(payload.new);
+            }
+        )
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: "calls",
+                filter: "receiver_id=eq." + user.id
+            },
+            async payload => {
+                const updatedCall = payload.new;
+
+                if (
+                    !updatedCall ||
+                    updatedCall.id !== wizteriaActiveCallId
+                ) {
+                    return;
+                }
+
+                if (updatedCall.status === "accepted") {
+                    return;
+                }
+
+                const terminalStatuses = [
+                    "rejected",
+                    "ended",
+                    "missed",
+                    "cancelled"
+                ];
+
+                if (!terminalStatuses.includes(updatedCall.status)) {
+                    return;
+                }
+
+                if (wizteriaCallAccepted) return;
+
+                const status = document.getElementById(
+                    "wizteriaCallStatus"
+                );
+
+                if (status) {
+                    status.textContent =
+                        updatedCall.status === "cancelled"
+                            ? "The caller cancelled the call."
+                            : "The incoming call has ended.";
+                }
+
+                await cleanupWizteriaCall();
+            }
+        );
+
+    wizteriaIncomingCallChannel = channel;
+
+    try {
+        await new Promise((resolve, reject) => {
+            channel.subscribe(subscriptionStatus => {
+                if (subscriptionStatus === "SUBSCRIBED") {
+                    resolve();
+                }
+
+                if (
+                    subscriptionStatus === "CHANNEL_ERROR" ||
+                    subscriptionStatus === "TIMED_OUT" ||
+                    subscriptionStatus === "CLOSED"
+                ) {
+                    reject(
+                        new Error(
+                            "Incoming-call listener could not connect."
+                        )
+                    );
+                }
+            });
+        });
+
+    } catch (error) {
+        console.error(
+            "Wizteria incoming-call listener error:",
+            error
+        );
+
+        if (wizteriaIncomingCallChannel === channel) {
+            wizteriaIncomingCallChannel = null;
+        }
+
+        await wizteriaSupabase.removeChannel(channel);
+        return;
+    }
+
+    const { data: waitingCalls, error: waitingError } =
+        await wizteriaSupabase
+            .from("calls")
+            .select("*")
+            .eq("receiver_id", user.id)
+            .eq("status", "ringing")
+            .order("created_at", { ascending: false })
+            .limit(1);
+
+    if (waitingError) {
+        console.error(
+            "Wizteria waiting-call check error:",
+            waitingError
+        );
+        return;
+    }
+
+    if (
+        waitingCalls &&
+        waitingCalls.length > 0 &&
+        !wizteriaActiveCallId
+    ) {
+        showIncomingCall(waitingCalls[0]);
+    }
+}
+
+
+async function cleanupWizteriaCall() {
+    wizteriaCallEnded = true;
+    wizteriaCallAccepted = false;
+    wizteriaCallAccepting = false;
+    wizteriaCallStarting = false;
+
+    // Remove call signaling subscription safely.
+    if (wizteriaCallChannel) {
+        const channel = wizteriaCallChannel;
+        wizteriaCallChannel = null;
+
+        try {
+            await wizteriaSupabase.removeChannel(channel);
+        } catch (error) {
+            console.error(
+                "Wizteria signaling cleanup error:",
+                error
+            );
+        }
+    }
+
+    // Remove call status subscription safely.
+    if (wizteriaCallStatusChannel) {
+        const channel = wizteriaCallStatusChannel;
+        wizteriaCallStatusChannel = null;
+
+        try {
+            await wizteriaSupabase.removeChannel(channel);
+        } catch (error) {
+            console.error(
+                "Wizteria status cleanup error:",
+                error
+            );
+        }
+    }
+
+    // Close WebRTC connection.
+    if (wizteriaPeerConnection) {
+        const peerConnection = wizteriaPeerConnection;
+        wizteriaPeerConnection = null;
+
+        peerConnection.ontrack = null;
+        peerConnection.onicecandidate = null;
+
+        peerConnection.close();
+    }
+
+    // Stop microphone tracks.
+    if (wizteriaLocalStream) {
+        wizteriaLocalStream.getTracks().forEach(track => {
+            track.stop();
+        });
+
+        wizteriaLocalStream = null;
+    }
+
+    const remoteAudio = document.getElementById(
+        "wizteriaRemoteAudio"
+    );
+
+    const localAudio = document.getElementById(
+        "wizteriaLocalAudio"
+    );
+
+    const panel = document.getElementById(
+        "wizteriaActiveCallPanel"
+    );
+
+    const controls = document.getElementById(
+        "wizteriaIncomingCallControls"
+    );
+
+    if (remoteAudio) {
+        remoteAudio.pause();
+        remoteAudio.srcObject = null;
+    }
+
+    if (localAudio) {
+        localAudio.pause();
+        localAudio.srcObject = null;
+    }
+
+    if (panel) panel.style.display = "none";
+    if (controls) controls.style.display = "none";
+
+    // Reset call information.
+    wizteriaActiveCallId = null;
+    wizteriaCallType = null;
+    wizteriaCallOfferStartedFor = null;
+
+    // Clear pending ICE candidates.
+    wizteriaPendingIceCandidates = [];
+    wizteriaPendingLocalIceCandidates = [];
+}
+
+
+async function endWizteriaLiveCall() {
+    const status = document.getElementById("wizteriaCallStatus");
+
+    if (wizteriaCallEnded) return;
+
+    const callIdToEnd = wizteriaActiveCallId;
+
+    wizteriaCallEnded = true;
+
+    try {
+        if (callIdToEnd) {
+            const { error } = await wizteriaSupabase.rpc(
+                "end_wizteria_call",
+                {
+                    p_call_id: callIdToEnd
+                }
+            );
+
+            if (error) throw error;
+        }
+
+        if (status) {
+            status.textContent = "Call ended.";
+        }
+
+    } catch (error) {
+        console.error("Wizteria end-call error:", error);
+
+        if (status) {
+            status.textContent =
+                "Call ended locally. " + error.message;
+        }
+
+    } finally {
+        await cleanupWizteriaCall();
+    }
+}
+
+
+
+async function listenForWizteriaCallStatus(callId) {
+    if (wizteriaCallStatusChannel) {
+        const oldChannel = wizteriaCallStatusChannel;
+        wizteriaCallStatusChannel = null;
+
+        await wizteriaSupabase.removeChannel(oldChannel);
+    }
+
+    const channel = wizteriaSupabase
+        .channel("wizteria-call-status-" + callId)
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: "calls",
+                filter: "id=eq." + callId
+            },
+            async payload => {
+                if (
+                    wizteriaActiveCallId !== callId ||
+                    wizteriaCallEnded
+                ) {
+                    return;
+                }
+
+                const updatedCall = payload.new;
+
+                if (!updatedCall) return;
+
+                const info = document.getElementById(
+                    "wizteriaActiveCallInfo"
+                );
+
+                const status = document.getElementById(
+                    "wizteriaCallStatus"
+                );
+
+                if (updatedCall.status === "accepted") {
+                    if (info) {
+                        info.textContent =
+                            "Recipient accepted. Starting connection...";
+                    }
+
+                    if (status) {
+                        status.textContent = "Call accepted!";
+                    }
+
+                    try {
+                        wizteriaCallAccepted = true;
+
+                        await flushWizteriaLocalIceCandidates();
+
+                        if (
+                            wizteriaCallEnded ||
+                            wizteriaActiveCallId !== callId
+                        ) {
+                            return;
+                        }
+
+                        await createWizteriaCallOffer();
+
+                    } catch (error) {
+                        console.error(
+                            "Wizteria call offer error:",
+                            error
+                        );
+
+                        if (
+                            !wizteriaCallEnded &&
+                            wizteriaActiveCallId === callId &&
+                            info
+                        ) {
+                            info.textContent =
+                                "Could not start the call connection: " +
+                                error.message;
+                        }
+                    }
+
+                    return;
+                }
+
+                const terminalStatuses = [
+                    "rejected",
+                    "ended",
+                    "missed",
+                    "cancelled"
+                ];
+
+                if (!terminalStatuses.includes(updatedCall.status)) {
+                    return;
+                }
+
+                if (status) {
+                    status.textContent =
+                        "Call " + updatedCall.status + ".";
+                }
+
+                await cleanupWizteriaCall();
+            }
+        );
+
+    try {
+        await new Promise((resolve, reject) => {
+            channel.subscribe(channelStatus => {
+                if (channelStatus === "SUBSCRIBED") {
+                    wizteriaCallStatusChannel = channel;
+                    resolve();
+                }
+
+                if (
+                    channelStatus === "CHANNEL_ERROR" ||
+                    channelStatus === "TIMED_OUT" ||
+                    channelStatus === "CLOSED"
+                ) {
+                    reject(
+                        new Error(
+                            "Could not connect to call status updates."
+                        )
+                    );
+                }
+            });
+        });
+
+    } catch (error) {
+        if (wizteriaCallStatusChannel === channel) {
+            wizteriaCallStatusChannel = null;
+        }
+
+        await wizteriaSupabase.removeChannel(channel);
+
+        throw error;
+    }
+}
+
+
+
+async function listenForWizteriaIncomingCallStatus(callId) {
+    if (wizteriaCallStatusChannel) {
+        await wizteriaSupabase.removeChannel(
+            wizteriaCallStatusChannel
+        );
+        wizteriaCallStatusChannel = null;
+    }
+
+    const channel = wizteriaSupabase
+        .channel("wizteria-incoming-call-status-" + callId)
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: "calls",
+                filter: "id=eq." + callId
+            },
+            async payload => {
+                if (
+                    wizteriaActiveCallId !== callId ||
+                    wizteriaCallEnded
+                ) {
+                    return;
+                }
+
+                const updatedCall = payload.new;
+
+                if (
+                    updatedCall.status === "ended" ||
+                    updatedCall.status === "missed" ||
+                    updatedCall.status === "cancelled" ||
+                    updatedCall.status === "rejected"
+                ) {
+                    const status = document.getElementById(
+                        "wizteriaCallStatus"
+                    );
+
+                    if (status) {
+                        status.textContent =
+                            "Call " + updatedCall.status + ".";
+                    }
+
+                    await cleanupWizteriaCall();
+                }
+            }
+        );
+
+    await new Promise((resolve, reject) => {
+        channel.subscribe(channelStatus => {
+            if (channelStatus === "SUBSCRIBED") {
+                wizteriaCallStatusChannel = channel;
+                resolve();
+            }
+
+            if (
+                channelStatus === "CHANNEL_ERROR" ||
+                channelStatus === "TIMED_OUT" ||
+                channelStatus === "CLOSED"
+            ) {
+                reject(
+                    new Error(
+                        "Could not connect to incoming call status updates."
+                    )
+                );
+            }
+        });
+    });
+}
+
+
+async function createWizteriaCallOffer() {
+    if (!wizteriaActiveCallId || !wizteriaPeerConnection) {
+        return;
+    }
+
+    if (wizteriaCallOfferStartedFor === wizteriaActiveCallId) {
+        return;
+    }
+
+    const currentCallId = wizteriaActiveCallId;
+    const peerConnection = wizteriaPeerConnection;
+
+    wizteriaCallOfferStartedFor = currentCallId;
+
+    try {
+        const offer = await peerConnection.createOffer();
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        await peerConnection.setLocalDescription(offer);
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        const localDescription =
+            peerConnection.localDescription.toJSON();
+
+        const { error } = await wizteriaSupabase.rpc(
+            "send_wizteria_call_signal",
+            {
+                p_call_id: currentCallId,
+                p_signal_type: "offer",
+                p_signal_data: localDescription
+            }
+        );
+
+        if (error) throw error;
+
+        if (
+            wizteriaCallEnded ||
+            wizteriaActiveCallId !== currentCallId ||
+            wizteriaPeerConnection !== peerConnection
+        ) {
+            return;
+        }
+
+        const info = document.getElementById(
+            "wizteriaActiveCallInfo"
+        );
+
+        if (info) {
+            info.textContent = "Connecting... Please wait.";
+        }
+
+    } catch (error) {
+        console.error("Wizteria offer error:", error);
+
+        if (
+            peerConnection.signalingState === "have-local-offer" &&
+            wizteriaPeerConnection === peerConnection
+        ) {
+            try {
+                await peerConnection.setLocalDescription({
+                    type: "rollback"
+                });
+            } catch (rollbackError) {
+                console.error(
+                    "Wizteria offer rollback error:",
+                    rollbackError
+                );
+            }
+        }
+
+        if (wizteriaCallOfferStartedFor === currentCallId) {
+            wizteriaCallOfferStartedFor = null;
+        }
+
+        if (
+            wizteriaActiveCallId === currentCallId &&
+            wizteriaPeerConnection === peerConnection
+        ) {
+            const info = document.getElementById(
+                "wizteriaActiveCallInfo"
+            );
+
+            if (info) {
+                info.textContent =
+                    "Could not establish the call: " + error.message;
+            }
+        }
     }
 }
 
@@ -4838,4 +6330,125 @@ async function editWizteriaMessage(messageId, oldContent) {
         alert("Could not edit message: " + error.message);
     }
 }
+// ===================================
+// WIZTERIA AUTOMATIC SESSION RESTORE
+// ===================================
 
+async function restoreWizteriaSession() {
+    try {
+        const { data, error } =
+            await wizteriaSupabase.auth.getSession();
+
+        if (error) throw error;
+
+        if (!data.session) {
+            return;
+        }
+
+        const user = data.session.user;
+
+        // Verify account suspension status.
+        const { data: suspension, error: suspensionError } =
+            await wizteriaSupabase
+                .from("user_suspensions")
+                .select("reason, suspended_until")
+                .eq("user_id", user.id)
+                .maybeSingle();
+
+        if (suspensionError) throw suspensionError;
+
+        if (
+            suspension &&
+            (
+                !suspension.suspended_until ||
+                new Date(suspension.suspended_until) > new Date()
+            )
+        ) {
+            await wizteriaSupabase.auth.signOut();
+
+            alert(
+                "Your Wizteria account is suspended. Reason: " +
+                suspension.reason
+            );
+
+            return;
+        }
+
+        const name =
+            user.user_metadata.full_name || "Wizteria User";
+
+        const username =
+            user.user_metadata.username || user.email;
+
+        const photoUrl =
+            user.user_metadata.profile_photo_url;
+
+        const profileImage =
+            document.getElementById("profileImage");
+
+        const profileInitial =
+            document.getElementById("profileInitial");
+
+        if (photoUrl) {
+            if (profileImage) {
+                profileImage.src = photoUrl;
+                profileImage.style.display = "block";
+            }
+
+            if (profileInitial) {
+                profileInitial.style.display = "none";
+            }
+        } else {
+            if (profileImage) {
+                profileImage.style.display = "none";
+            }
+
+            if (profileInitial) {
+                profileInitial.style.display = "block";
+            }
+        }
+
+        const profileName =
+            document.getElementById("profileName");
+
+        const profileUsername =
+            document.getElementById("profileUsername");
+
+        const profileBio =
+            document.getElementById("profileBio");
+
+        if (profileName) {
+            profileName.textContent =
+                name + " (@" + username + ")";
+        }
+
+        if (profileUsername) {
+            profileUsername.textContent =
+                "@" + (user.user_metadata.username || "wizteria_user");
+        }
+
+        if (profileBio) {
+            profileBio.textContent =
+                user.user_metadata.bio ||
+                "Welcome to my Wizteria profile!";
+        }
+
+        showPage("dashboard");
+        showTab("home");
+
+        loadHomeFeed();
+        loadFollowCounts();
+
+        // Restore incoming-call notifications.
+        listenForWizteriaIncomingCalls();
+
+    } catch (error) {
+        console.error(
+            "Wizteria session restoration error:",
+            error
+        );
+    }
+}
+
+// Check for an existing login when Wizteria loads.
+restoreWizteriaSession();

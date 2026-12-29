@@ -144,7 +144,80 @@
                     <div>
                         <h3 id="chatUsername">Username</h3>
                         <p>Wizteria conversation</p>
+
+<div class="wizteria-call-controls">
+    <button
+        type="button"
+        id="wizteriaVoiceCallButton"
+        onclick="startWizteriaCall('voice')"
+    >
+        📞 Voice Call
+    </button>
+
+    <button
+        type="button"
+        id="wizteriaVideoCallButton"
+        onclick="startWizteriaCall('video')"
+    >
+        📹 Video Call
+    </button>
+</div>
+
+<div id="wizteriaCallStatus" role="status">
+</div>
+
                     </div>
+                </div>
+
+                <div id="wizteriaActiveCallPanel" style="display:none; padding:15px; margin:10px 0; border:1px solid #351064; border-radius:12px;">
+
+                    <h3 id="wizteriaActiveCallTitle">
+                        Wizteria Call
+                    </h3>
+
+                    <p id="wizteriaActiveCallInfo">
+                        Connecting...
+                    </p>
+
+<div id="wizteriaIncomingCallControls" style="display:none;">
+
+    <button
+        type="button"
+        onclick="acceptWizteriaIncomingCall()"
+    >
+        ✅ Accept Call
+    </button>
+
+    <button
+        type="button"
+        onclick="rejectWizteriaIncomingCall()"
+    >
+        ❌ Reject Call
+    </button>
+
+</div>
+
+                    <audio
+                        id="wizteriaRemoteAudio"
+                        autoplay
+                        playsinline
+                    ></audio>
+
+                    <audio
+                        id="wizteriaLocalAudio"
+                        autoplay
+                        muted
+                        playsinline
+                    ></audio>
+
+                    <button
+                        type="button"
+                        id="wizteriaEndCallButton"
+                        onclick="endWizteriaLiveCall()"
+                    >
+                        🔴 End Call
+                    </button>
+
                 </div>
 
                 <div id="messageList">
